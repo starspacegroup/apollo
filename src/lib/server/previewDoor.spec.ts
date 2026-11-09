@@ -300,7 +300,11 @@ describe('devPathAllowed — what an open dev server may serve', () => {
 			'/@fs/etc/passwd',
 			'/a/../../etc/passwd',
 			'/a/%2e%2e/b',
-			'/%E0%A4%A'
+			'/%E0%A4%A',
+			'/@fs/home/u/site/.svelte-kit/ambient.d.ts',
+			'/@fs/home/u/site/.svelte-kit/output/server/index.js',
+			'/@fs/home/u/site/.svelte-kit/generated/../../.env',
+			'/.svelte-kit/tsconfig.json'
 		]) {
 			expect(devPathAllowed(p, CWD), p).toBe(false);
 		}
@@ -314,7 +318,9 @@ describe('devPathAllowed — what an open dev server may serve', () => {
 			'/src/lib/x.svelte',
 			'/node_modules/.vite/deps/svelte.js',
 			'/@fs/home/u/site/node_modules/@sveltejs/kit/src/runtime/client/entry.js',
-			'/.well-known/security.txt'
+			'/.well-known/security.txt',
+			'/@fs/home/u/site/.svelte-kit/generated/client/app.js',
+			'/@fs/home/u/site/.svelte-kit/runtime/client/entry.js'
 		]) {
 			expect(devPathAllowed(p, CWD), p).toBe(true);
 		}

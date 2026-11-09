@@ -191,5 +191,16 @@ export function devPathAllowed(pathname: string, cwd: string | undefined): boole
 		segs.splice(0, segs.length, ...target.slice(root.length).split('/'));
 	}
 	// `.vite` (optimised deps under node_modules) and `.well-known` are what a dev server legitimately serves from dot paths.
-	return !segs.some((s) => s.startsWith('.') && s !== '.vite' && s !== '.well-known' && s !== '');
+	// SvelteKit's client entry is imported from `.svelte-kit/generated/…` (and
+	// `.svelte-kit/runtime/…`); refusing it breaks hydration, so every JS-only
+	// control on the page goes dead (found 2026-11-09: the Discord button did
+	// nothing). Only those two subtrees, never the rest of `.svelte-kit`.
+	return !segs.some(
+		(s, i) =>
+			s.startsWith('.') &&
+			s !== '.vite' &&
+			s !== '.well-known' &&
+			s !== '' &&
+			!(s === '.svelte-kit' && (segs[i + 1] === 'generated' || segs[i + 1] === 'runtime'))
+	);
 }
