@@ -53,6 +53,14 @@
 	let callRoom = $state<string>('');
 	/** A channel's members as home last said them, ahead of the next snapshot. */
 	let memberEdits = $state<Record<string, string[]>>({});
+	/**
+	 * A phone-sized frame (Discord mobile, ~390px wide): the faces fold into one strip of small
+	 * avatars, the speaker first, and a tap opens the full grid in place. David, 2026-11-09: *"on
+	 * mobile I'm seeing too many bots on the screen so I can't see the top of the page"*.
+	 */
+	let narrow = $state(false);
+	let rosterOpen = $state(false);
+	const STRIP = 5;
 
 	const project = $derived(data.project);
 	const inDiscord = getSdk() !== null;
@@ -116,6 +124,21 @@
 		if (on && (thinking || live?.thinking)) return 'thinking';
 		return on ? '' : 'off';
 	}
+
+	const speaker = $derived(
+		(room?.team ?? []).find(
+			(m) => stateOf(m, seats.includes(m.handle.toLowerCase())) === 'speaking'
+		) ?? null
+	);
+	/** The strip's order: whoever is speaking, then the rest of the call, then everyone else. */
+	const stripped = $derived.by(() => {
+		const rank = (m: Member) => {
+			const on = seats.includes(m.handle.toLowerCase());
+			const st = stateOf(m, on);
+			return st === 'speaking' ? 0 : st === 'working' || st === 'thinking' ? 1 : on ? 2 : 3;
+		};
+		return [...(room?.team ?? [])].sort((a, b) => rank(a) - rank(b));
+	});
 
 	// ── the board ──────────────────────────────────────────────────────────
 	async function read() {
@@ -483,6 +506,9 @@
 	}
 
 	onMount(() => {
+		const mq = window.matchMedia('(max-width: 640px)');
+		narrow = mq.matches;
+		mq.addEventListener('change', (e) => (narrow = e.matches));
 		read();
 		connect();
 		const r = setInterval(read, 5000);
@@ -548,7 +574,40 @@
 		<p class="dim center">No room for {project} has reached here yet.</p>
 	{:else}
 		<main>
-			{#if !teamMode}
+			{#if !teamMode && narrow && !rosterOpen && room.team.length > 0}
+				<button
+					class="strip"
+					onclick={() => (rosterOpen = true)}
+					aria-expanded="false"
+					aria-label="Show all {room.team.length} agents{speaker
+						? `, ${nameOf(speaker)} speaking`
+						: ''}"
+				>
+					{#each stripped.slice(0, STRIP) as m (m.handle)}
+						{@const inCall = seats.includes(m.handle.toLowerCase())}
+						<span class="agent mini {stateOf(m, inCall)}">
+							<span class="face">
+								{#if m.face}<img use:face={m.face} alt="" />{:else}<i>{nameOf(m).slice(0, 1)}</i
+									>{/if}
+							</span>
+						</span>
+					{/each}
+					{#if stripped.length > STRIP}<span class="more">+{stripped.length - STRIP}</span>{/if}
+					<span class="grow"></span>
+					{#if speaker}<span class="who">{nameOf(speaker)}</span>{:else}<span class="who dim"
+							>{seats.length} in the call</span
+						>{/if}
+					<span class="chev" aria-hidden="true">▾</span>
+				</button>
+			{:else if !teamMode}
+				{#if narrow}
+					<button
+						class="fold"
+						onclick={() => (rosterOpen = false)}
+						aria-expanded="true"
+						aria-label="Fold the agents into a strip">Fold ▴</button
+					>
+				{/if}
 				<section class="agents">
 					{#each room.team as m (m.handle)}
 						{@const inCall = seats.includes(m.handle.toLowerCase())}
@@ -704,10 +763,42 @@
 </div>
 
 <style>
+	:global(:root) {
+		--bg: #0b0e14;
+		--fg: #e6ebf2;
+		--muted: #9aa7b8;
+		--faint: #7f8ca0;
+		--dimc: #6b7a90;
+		--surface: #121826;
+		--well: #1a2130;
+		--line: #2a3340;
+	}
+	@media (prefers-color-scheme: light) {
+		:global(:root:not([data-theme='dark'])) {
+			--bg: #f6f8fb;
+			--fg: #141a24;
+			--muted: #4d5a6c;
+			--faint: #5b6779;
+			--dimc: #5f6b7d;
+			--surface: #ffffff;
+			--well: #e4e9f0;
+			--line: #cdd5e0;
+		}
+	}
+	:global(:root[data-theme='light']) {
+		--bg: #f6f8fb;
+		--fg: #141a24;
+		--muted: #4d5a6c;
+		--faint: #5b6779;
+		--dimc: #5f6b7d;
+		--surface: #ffffff;
+		--well: #e4e9f0;
+		--line: #cdd5e0;
+	}
 	:global(body) {
 		margin: 0;
-		background: #0b0e14;
-		color: #e6ebf2;
+		background: var(--bg);
+		color: var(--fg);
 		font:
 			15px/1.4 system-ui,
 			sans-serif;
@@ -725,7 +816,7 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 10px 14px 6px;
+		padding: calc(10px + var(--discord-safe-area-inset-top, env(safe-area-inset-top, 0px))) 14px 6px;
 	}
 	header h1 {
 		font-size: 17px;
@@ -742,7 +833,7 @@
 	.ghost {
 		background: none;
 		border: 0;
-		color: #9aa7b8;
+		color: var(--muted);
 		font-size: 18px;
 		cursor: pointer;
 		padding: 6px;
@@ -751,8 +842,8 @@
 		font-size: 11px;
 		padding: 3px 9px;
 		border-radius: 999px;
-		border: 1px solid #2a3340;
-		color: #9aa7b8;
+		border: 1px solid var(--line);
+		color: var(--muted);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 	}
@@ -771,7 +862,7 @@
 		grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
 		gap: 10px 6px;
 	}
-	@media (min-width: 600px) {
+	@media (min-width: 641px) {
 		.agents {
 			grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
 			gap: 14px 10px;
@@ -794,7 +885,7 @@
 	}
 	.agent small {
 		font-size: 11px;
-		color: #7f8ca0;
+		color: var(--faint);
 		text-transform: lowercase;
 	}
 	.face {
@@ -802,7 +893,7 @@
 		height: 72px;
 		border-radius: 50%;
 		overflow: hidden;
-		background: #1a2130;
+		background: var(--well);
 		display: grid;
 		place-items: center;
 		border: 3px solid transparent;
@@ -825,14 +916,14 @@
 	.face i {
 		font-style: normal;
 		font-size: 26px;
-		color: #9aa7b8;
+		color: var(--muted);
 	}
 	.agent.off .face {
 		filter: grayscale(1) brightness(0.55);
 	}
 	.agent.off b,
 	.agent.pending b {
-		color: #7f8ca0;
+		color: var(--faint);
 	}
 	.agent.pending .face {
 		animation: pulse 1.2s ease-in-out infinite;
@@ -846,7 +937,7 @@
 		color: var(--c);
 	}
 	.agent.thinking .face {
-		border-color: #6b7a90;
+		border-color: var(--dimc);
 		animation: pulse 1.6s ease-in-out infinite;
 	}
 	.agent.working .face {
@@ -866,7 +957,7 @@
 		height: 20px;
 		border-radius: 999px;
 		border: 0;
-		background: #2a3340;
+		background: var(--line);
 		position: relative;
 		cursor: pointer;
 		padding: 0;
@@ -878,7 +969,7 @@
 		width: 16px;
 		height: 16px;
 		border-radius: 50%;
-		background: #9aa7b8;
+		background: var(--muted);
 		transition: left 0.15s;
 	}
 	.switch.on {
@@ -892,16 +983,84 @@
 		opacity: 0.5;
 	}
 
+	/* The phone strip: one row of small faces in the flow, never laid over the board. */
+	.strip {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		min-height: 52px;
+		padding: 6px 10px;
+		border: 1px solid var(--line);
+		border-radius: 14px;
+		background: var(--surface);
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		box-sizing: border-box;
+	}
+	.agent.mini {
+		padding: 0;
+		flex: none;
+	}
+	.agent.mini .face {
+		width: 34px;
+		height: 34px;
+		border-width: 2px;
+	}
+	.agent.mini .face i {
+		font-size: 14px;
+	}
+	.agent.mini.speaking .face {
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent);
+	}
+	.more {
+		flex: none;
+		font-size: 12px;
+		color: var(--muted);
+		padding: 0 4px;
+	}
+	.who {
+		font-size: 12px;
+		color: var(--c);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+	}
+	.chev,
+	.fold {
+		color: var(--muted);
+	}
+	.fold {
+		display: block;
+		margin: 0 0 6px auto;
+		min-height: 44px;
+		padding: 0 14px;
+		background: none;
+		border: 0;
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.face,
+		.switch span {
+			animation: none !important;
+			transition: none !important;
+		}
+	}
+
 	footer {
 		padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
-		border-top: 1px solid #1a2130;
-		background: #0b0e14;
+		border-top: 1px solid var(--well);
+		background: var(--bg);
 	}
 	.caption {
 		margin: 0 0 8px;
 		min-height: 1.4em;
 		font-size: 14px;
-		color: #e6ebf2;
+		color: var(--fg);
 		/* The whole line, scrolling when it is long; the grid keeps the rest of the screen. */
 		max-height: 38dvh;
 		overflow-y: auto;
@@ -918,7 +1077,7 @@
 		color: #f0b35a;
 	}
 	.caption.dim {
-		color: #6b7a90;
+		color: var(--dimc);
 	}
 	.bar {
 		display: flex;
@@ -931,7 +1090,7 @@
 		height: 68px;
 		border-radius: 50%;
 		border: 2px solid var(--c);
-		background: #121826;
+		background: var(--surface);
 		color: var(--c);
 		font-size: 26px;
 		cursor: pointer;
@@ -947,7 +1106,7 @@
 	.mode {
 		font-size: 13px;
 		padding: 4px 10px;
-		border: 1px solid #2a3346;
+		border: 1px solid var(--line);
 		border-radius: 999px;
 	}
 	.mode.active {
@@ -970,7 +1129,7 @@
 		font: inherit;
 		font-size: 13px;
 		padding: 5px 12px;
-		border: 1px solid #2a3346;
+		border: 1px solid var(--line);
 		border-radius: 999px;
 		background: transparent;
 		color: inherit;
@@ -1009,8 +1168,8 @@
 	.say input {
 		flex: 1;
 		min-width: 0;
-		background: #121826;
-		border: 1px solid #2a3340;
+		background: var(--surface);
+		border: 1px solid var(--line);
 		color: inherit;
 		border-radius: 10px;
 		padding: 10px 12px;
@@ -1033,7 +1192,7 @@
 		margin-top: 40px;
 	}
 	.dim {
-		color: #6b7a90;
+		color: var(--dimc);
 	}
 	.bad {
 		color: #f87171;
