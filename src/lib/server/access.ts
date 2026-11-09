@@ -460,7 +460,11 @@ export const OPEN_PATHS = [
 	// endpoint that spends its code. Both are how a person gets a pass, not
 	// anything a pass protects.
 	'/activity',
-	'/api/activity/'
+	'/api/activity/',
+	// The preview's browser door (docs/preview.md): it signs in, checks
+	// `mayPreview` and answers 403 itself, and its `/standing` asks for the
+	// gate's key.
+	'/auth/preview/'
 ];
 
 /**

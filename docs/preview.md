@@ -78,7 +78,30 @@ Worker holds the same value as the `APOLLO_PREVIEW_KEY` secret. To rotate the
 key, write a new file, run `wrangler secret put APOLLO_PREVIEW_KEY <
 ~/.config/apollo/preview.key`, and restart the gates.
 
+## Opening the preview in a browser tab
+
+David, 2026-11-09: open `https://dev-<project>.davis9001.dev` in a normal tab,
+behind a Discord sign-in, for him and the people granted the project. The gate
+has two doors. A request with the Worker's key is the Activity path, unchanged.
+A request without it is a browser, and `src/lib/server/previewDoor.ts` decides:
+
+```
+browser → dev-stillformglass.davis9001.dev/<path>
+   gate: no valid preview cookie → 302 apollo.starspace.group/auth/preview/<slug>?r=<path>
+   Worker: signed out → hub Discord sign-in (dirac.davis9001.dev/sso?aud=apollo), back to the same URL
+           signed in, mayPreview false → 403 "you do not have access to the <Project> preview"
+           signed in, mayPreview true  → 303 <preview origin>/__apollo/callback?ticket=…&r=<path>
+   gate: ticket good and unspent → Set-Cookie __Host-apollo_preview (12 h), 303 <path>
+```
+
+- **The ticket** (`previewTicket.ts`): HMAC-SHA-256 under the preview key with the tag `apollo-preview-ticket-v1|`, claims project, member, expiry (2 minutes) and a nonce. The gate spends each nonce once. The gate never holds `AUTH_SECRET`, and the key never goes to a browser.
+- **The cookie**: the same scheme under `apollo-preview-cookie-v1|`, minted by the gate, bound to the project and member, 12 hours. `__Host-` prefix, so it is HttpOnly, Secure, SameSite=Lax, Path=/ and held to this one hostname. The gate removes it from the Cookie header before the dev server sees the request.
+- **Revocation**: the gate asks the Worker again (`/auth/preview/<slug>/standing?m=…`, key-only) every 5 minutes per member. A "no" clears the cookie and answers 403. If the Worker cannot be reached, the last "yes" stands for 15 minutes and then the answer is no.
+- **No open redirect**: the callback host comes from `previews.config.ts`, never from the request. `r` must be a bare path (`safeReturn`: one leading slash, no `//`, `/\`, backslash or control character), and both ends check it.
+- A signed-out request for a part of a page (not a navigation) gets 401, not a redirect. `/` redirects to `/preview/<slug>/`. `/__apollo/status` stays key-only.
+- Property tests: `src/lib/server/previewDoor.spec.ts`. A second gate for a local test: `APOLLO_GATE_PORT=… APOLLO_ORIGIN=http://127.0.0.1:<wrangler dev port> bun preview-gate/gate.ts <Project>`.
+
 ## State (2026-11-09)
 
-- **StillformGlass:** wired 2026-11-09 to the NebulaKit site at `client/RobbieSchroeder/StillformGlass/nebulakit-stillformglass-site`. Dev 4280 (passed as `--port`, since the site pins 4277), gate 4281, tunnel `apollo-preview-stillformglass` (`dev-stillformglass.davis9001.dev`, davis9001.dev account, DNS route made with `cloudflared tunnel route dns`, approved by David).
+- **StillformGlass:** wired 2026-11-09 to the NebulaKit site at `client/RobbieSchroeder/StillformGlass/nebulakit-stillformglass-site`. Dev 4280 (passed as `--port`, since the site pins 4277), gate 4281, tunnel `apollo-preview-stillformglass` (`dev-stillformglass.davis9001.dev`, davis9001.dev account, DNS route made with `cloudflared tunnel route dns`, approved by David). Browser door live 2026-11-09 (Worker version 5c9256cb).
 - **NebulaKit:** proved end to end on 2026-11-09. The test used the nebulakit-site dev server with the base line added temporarily (then reverted), the gate on 4279, and the `dev-nebulakit-5e7ddd.starspace.group` tunnel through `apollo-preview-nebulakit.yml`. It ran in headless Chromium against the built Worker, at phone and desktop widths. The units are down now, so the pane says the preview is down. That hostname is shared with `nebulakit-site-dev.yml`, which points straight at the dev server. Run only one of the two at a time.

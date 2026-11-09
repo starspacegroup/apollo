@@ -13,6 +13,11 @@
  * answers whether the dev server is up and when the watched source last
  * changed. The dev server itself has no login, so the tunnel never points at
  * it: it points here.
+ *
+ * A request without the key is a browser (2026-11-09): it passes only with a
+ * preview cookie this gate set after spending a ticket from Apollo's Worker,
+ * re-asked of the Worker every few minutes (`previewDoor.ts`). Without one, a
+ * page is sent to Apollo's Discord sign-in. `/__apollo/status` stays key-only.
  */
 import { readFileSync, statSync, watch } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -20,6 +25,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { PREVIEWS } from '../src/lib/server/previews.config';
+import { door } from '../src/lib/server/previewDoor';
+import { withoutOurCookie } from '../src/lib/server/previewTicket';
 
 const KEY_HEADER = 'x-apollo-preview-key';
 const name = process.argv[2];
@@ -29,6 +36,8 @@ if (!site || !site.devPort || !site.gatePort) {
 	process.exit(2);
 }
 const devPort = site.devPort;
+const project = Object.keys(PREVIEWS).find((n) => n.toLowerCase() === name.toLowerCase())!;
+const APOLLO = process.env.APOLLO_ORIGIN ?? 'https://apollo.starspace.group';
 
 function loadKey(): string {
 	const k =
@@ -41,7 +50,46 @@ function loadKey(): string {
 	}
 	return key;
 }
-const key = Buffer.from(loadKey());
+const keyText = loadKey();
+const key = Buffer.from(keyText);
+
+// Spent ticket nonces, held until the ticket would have expired anyway.
+const spent = new Map<string, number>();
+const confirmed = new Map<string, number>();
+const now = () => Math.floor(Date.now() / 1000);
+function spend(n: string, exp: number): boolean {
+	const t = now();
+	for (const [k, e] of spent) if (e <= t) spent.delete(k);
+	if (spent.has(n)) return false;
+	spent.set(n, exp);
+	return true;
+}
+async function standing(member: string): Promise<boolean | null> {
+	try {
+		const u = new URL(`/auth/preview/${site!.slug}/standing`, APOLLO);
+		u.searchParams.set('m', member);
+		const r = await fetch(u, {
+			headers: { [KEY_HEADER]: keyText },
+			signal: AbortSignal.timeout(4000),
+			redirect: 'manual'
+		});
+		if (r.status === 200) return ((await r.json()) as { ok?: boolean }).ok === true;
+		if (r.status === 403) return false;
+		return null;
+	} catch {
+		return null;
+	}
+}
+const doorDeps = {
+	key: keyText,
+	project,
+	slug: site.slug,
+	apollo: APOLLO,
+	now,
+	spend,
+	standing,
+	confirmed
+};
 
 function keyOk(h: string | null): boolean {
 	if (!h) return false;
@@ -94,6 +142,11 @@ function forwardHeaders(from: Headers): Headers {
 		const l = k.toLowerCase();
 		if (l === KEY_HEADER || l === 'host' || l.startsWith('cf-') || l === 'cdn-loop') return;
 		if (l === 'x-forwarded-for' || l === 'x-forwarded-proto') return;
+		if (l === 'cookie') {
+			const rest = withoutOurCookie(v);
+			if (rest) h.set(k, rest);
+			return;
+		}
 		h.set(k, v);
 	});
 	h.set('host', `localhost:${devPort}`);
@@ -109,12 +162,25 @@ interface Pipe {
 
 const server = Bun.serve<Pipe>({
 	hostname: '127.0.0.1',
-	port: site.gatePort,
+	// APOLLO_GATE_PORT: a second gate beside the live one, for a local test only.
+	port: Number(process.env.APOLLO_GATE_PORT) || site.gatePort,
 	async fetch(req, srv) {
-		if (!keyOk(req.headers.get(KEY_HEADER))) {
-			return new Response('forbidden', { status: 403 });
-		}
 		const url = new URL(req.url);
+		const viaWorker = keyOk(req.headers.get(KEY_HEADER));
+		if (!viaWorker) {
+			// A wrong key is not a browser: refused as before.
+			if (req.headers.has(KEY_HEADER) || url.pathname === '/__apollo/status') {
+				return new Response('forbidden', { status: 403 });
+			}
+			const v = await door(req, doorDeps);
+			if (!v.pass) return v.response;
+			if (url.pathname === '/') {
+				return new Response(null, {
+					status: 302,
+					headers: { location: `/preview/${site!.slug}/` }
+				});
+			}
+		}
 		if (url.pathname === '/__apollo/status') {
 			return Response.json({ dev_up: await devUp(), last_change: lastChange, port: devPort });
 		}
