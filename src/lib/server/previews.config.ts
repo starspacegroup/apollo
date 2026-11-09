@@ -43,8 +43,13 @@ export interface PreviewSite {
 export const PREVIEWS: Record<string, PreviewSite> = {
 	StillformGlass: {
 		slug: 'stillformglass',
-		origin: null,
-		note: 'No dev server yet. The new site is still being decided; once it has a dev server, its entry here gets a port and a tunnel.'
+		origin: 'https://dev-stillformglass.davis9001.dev',
+		devPort: 4280,
+		gatePort: 4281,
+		cwd: '/home/davis9001/_Projects/client/RobbieSchroeder/StillformGlass/nebulakit-stillformglass-site',
+		// The site pins its own port (4277) in site.config.ts; the CLI flag wins.
+		dev: 'bun run dev --port 4280 --strictPort',
+		tunnelConfig: '/home/davis9001/.cloudflared/apollo-preview-stillformglass.yml'
 	},
 	// The verified example (2026-11-09). It shares the tunnel and hostname of
 	// ~/.cloudflared/nebulakit-site-dev.yml, whose ingress points straight at

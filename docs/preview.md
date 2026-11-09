@@ -80,5 +80,5 @@ key, write a new file, run `wrangler secret put APOLLO_PREVIEW_KEY <
 
 ## State (2026-11-09)
 
-- **StillformGlass:** configured with no dev server. The Activity says so. The site to preview is still being decided. The repo has an older pnpm storefront (`stillformglass.com/apps/storefront`). When the new site exists, give it an entry as described above.
+- **StillformGlass:** wired 2026-11-09 to the NebulaKit site at `client/RobbieSchroeder/StillformGlass/nebulakit-stillformglass-site`. Dev 4280 (passed as `--port`, since the site pins 4277), gate 4281, tunnel `apollo-preview-stillformglass` (`dev-stillformglass.davis9001.dev`, davis9001.dev account, DNS route made with `cloudflared tunnel route dns`, approved by David).
 - **NebulaKit:** proved end to end on 2026-11-09. The test used the nebulakit-site dev server with the base line added temporarily (then reverted), the gate on 4279, and the `dev-nebulakit-5e7ddd.starspace.group` tunnel through `apollo-preview-nebulakit.yml`. It ran in headless Chromium against the built Worker, at phone and desktop widths. The units are down now, so the pane says the preview is down. That hostname is shared with `nebulakit-site-dev.yml`, which points straight at the dev server. Run only one of the two at a time.
