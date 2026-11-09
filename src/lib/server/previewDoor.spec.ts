@@ -279,3 +279,57 @@ describe('cookie helpers', () => {
 		);
 	});
 });
+
+import { devPathAllowed } from './previewDoor';
+describe('devPathAllowed — what an open dev server may serve', () => {
+	const CWD = '/home/u/site';
+	it('refuses secrets, dot paths, traversal and /@fs/ outside the project', () => {
+		for (const p of [
+			'/.env',
+			'/.env.local',
+			'/%2eenv',
+			'/.dev.vars',
+			'/.git/config',
+			'/.wrangler/state/x',
+			'/certs/server.pem',
+			'/a/b.key',
+			'/@fs/home/u/.ssh/id_ed25519',
+			'/@fs/home/u/.config/apollo/preview.key',
+			'/@fs/home/u/site/.env',
+			'/@fs/home/u/site-other/x.js',
+			'/@fs/etc/passwd',
+			'/a/../../etc/passwd',
+			'/a/%2e%2e/b',
+			'/%E0%A4%A'
+		]) {
+			expect(devPathAllowed(p, CWD), p).toBe(false);
+		}
+	});
+	it('lets the site through', () => {
+		for (const p of [
+			'/',
+			'/about',
+			'/api/auth/github',
+			'/@vite/client',
+			'/src/lib/x.svelte',
+			'/node_modules/.vite/deps/svelte.js',
+			'/@fs/home/u/site/node_modules/@sveltejs/kit/src/runtime/client/entry.js',
+			'/.well-known/security.txt'
+		]) {
+			expect(devPathAllowed(p, CWD), p).toBe(true);
+		}
+	});
+	it('any path with a dot segment other than .vite/.well-known is refused', () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.stringMatching(/^[a-z0-9]{1,5}$/), { maxLength: 3 }),
+				fc.stringMatching(/^\.[a-z]{1,6}$/),
+				(pre, dot) => {
+					fc.pre(dot !== '.vite');
+					expect(devPathAllowed('/' + [...pre, dot, 'x'].join('/'), CWD)).toBe(false);
+					expect(devPathAllowed('/@fs/elsewhere/' + pre.join('/'), CWD)).toBe(false);
+				}
+			)
+		);
+	});
+});

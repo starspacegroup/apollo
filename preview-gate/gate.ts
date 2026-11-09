@@ -8,8 +8,8 @@
  * carry the Worker's key (`x-apollo-preview-key`, compared in constant time
  * against APOLLO_PREVIEW_KEY or ~/.config/apollo/preview.key). What passes is
  * handed to the dev server on 127.0.0.1:<devPort> with the key and the
- * Host stripped — the dev server sees `localhost`, as it would from a browser
- * on this machine — WebSockets (hot reload) included. `/__apollo/status`
+ * Host set to the preview hostname (never localhost, so dev-only powers stay off),
+ * WebSockets (hot reload) included. `/__apollo/status`
  * answers whether the dev server is up and when the watched source last
  * changed. The dev server itself has no login, so the tunnel never points at
  * it: it points here.
@@ -25,7 +25,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { PREVIEWS } from '../src/lib/server/previews.config';
-import { door } from '../src/lib/server/previewDoor';
+import { devPathAllowed, door } from '../src/lib/server/previewDoor';
 import { withoutOurCookie } from '../src/lib/server/previewTicket';
 
 const KEY_HEADER = 'x-apollo-preview-key';
@@ -36,6 +36,7 @@ if (!site || !site.devPort || !site.gatePort) {
 	process.exit(2);
 }
 const devPort = site.devPort;
+const publicHost = site.origin ? new URL(site.origin).host : 'preview.invalid';
 const project = Object.keys(PREVIEWS).find((n) => n.toLowerCase() === name.toLowerCase())!;
 const APOLLO = process.env.APOLLO_ORIGIN ?? 'https://apollo.starspace.group';
 
@@ -149,7 +150,10 @@ function forwardHeaders(from: Headers): Headers {
 		}
 		h.set(k, v);
 	});
-	h.set('host', `localhost:${devPort}`);
+	// The real hostname, never localhost: a site that turns on dev-only
+	// powers for a local host (NebulaKit's dev-auth simulation mints an owner
+	// session) must not see the tunnel as local.
+	h.set('host', publicHost);
 	return h;
 }
 
@@ -172,14 +176,19 @@ const server = Bun.serve<Pipe>({
 			if (req.headers.has(KEY_HEADER) || url.pathname === '/__apollo/status') {
 				return new Response('forbidden', { status: 403 });
 			}
-			const v = await door(req, doorDeps);
-			if (!v.pass) return v.response;
-			if (url.pathname === '/') {
-				return new Response(null, {
-					status: 302,
-					headers: { location: `/preview/${site!.slug}/` }
-				});
+			if (!site!.public) {
+				const v = await door(req, doorDeps);
+				if (!v.pass) return v.response;
 			}
+		}
+		if (!devPathAllowed(url.pathname, site!.cwd)) {
+			return new Response('not found', { status: 404 });
+		}
+		// A root-served site: the Worker still asks for `/preview/<slug>/…`;
+		// the dev server has it at `/…`. A browser tab asks for `/…` already.
+		const base = `/preview/${site!.slug}`;
+		if (site!.root && viaWorker && (url.pathname === base || url.pathname.startsWith(base + '/'))) {
+			url.pathname = url.pathname.slice(base.length) || '/';
 		}
 		if (url.pathname === '/__apollo/status') {
 			return Response.json({ dev_up: await devUp(), last_change: lastChange, port: devPort });
@@ -200,6 +209,7 @@ const server = Bun.serve<Pipe>({
 				redirect: 'manual'
 			});
 			const h = new Headers(r.headers);
+			const loc = h.get('location');
 			h.delete('content-encoding');
 			h.delete('content-length');
 			return new Response(r.body, { status: r.status, headers: h });

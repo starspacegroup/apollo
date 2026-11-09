@@ -101,7 +101,26 @@ browser → dev-stillformglass.davis9001.dev/<path>
 - A signed-out request for a part of a page (not a navigation) gets 401, not a redirect. `/` redirects to `/preview/<slug>/`. `/__apollo/status` stays key-only.
 - Property tests: `src/lib/server/previewDoor.spec.ts`. A second gate for a local test: `APOLLO_GATE_PORT=… APOLLO_ORIGIN=http://127.0.0.1:<wrangler dev port> bun preview-gate/gate.ts <Project>`.
 
+## Public, root-served previews (`public`, `root`)
+
+David, 2026-11-09: "it should be at the root url", then "just drop the discord
+login thing for the preview site". Two flags in `previews.config.ts`, both off
+by default:
+
+- `root: true`: the dev server runs with no `APOLLO_PREVIEW_BASE`, so the site lives at `/` on its preview hostname and its own absolute links work. The gate strips `/preview/<slug>` from the Worker's requests before it forwards them.
+- `public: true`: the gate skips the Discord door for this hostname, so anybody with the URL can open it. The door code stays, and every preview without the flag is still gated.
+
+What an open dev server must never hand out, and how it is held:
+
+- The gate refuses dotfiles and dot-directories (`.env*`, `.dev.vars`, `.git`, `.wrangler`; only `.vite` and `.well-known` pass), `*.pem|key|crt|p12|pfx`, `..` segments, and `/@fs/` outside the project's `cwd`. The check runs on the decoded path. See `devPathAllowed` and its tests.
+- The site's own `vite.config.ts` `server.fs.deny` repeats that list: the second lock.
+- The gate sends the preview hostname as `Host`, **never `localhost`**. NebulaKit turns on dev-auth simulation for a local host, and that mints an owner session. While the gate sent `localhost`, `/api/auth/github` went to `/api/auth/dev-simulate`. Now it goes to `/setup?error=oauth_not_configured`. The site's `allowedHosts` names the preview hostname.
+
+**The Activity frame for a root site** still goes through the Worker proxy, but only the first document shows correctly. The site's absolute links (`/about`, `/_app/…`) leave the `/preview/<slug>/~token/` prefix. A Discord URL mapping has the same problem, because a mapped prefix is a base path too. Short of building the site with a base, the browser tab is the way to view a root site.
+
+**The site's own OAuth** (GitHub/Discord login inside StillformGlass) is not configured on the dev host. To use it there, add `https://dev-stillformglass.davis9001.dev/api/auth/github/callback` (and the Discord equivalent) to an OAuth app and put that app's id and secret in the site's dev env.
+
 ## State (2026-11-09)
 
-- **StillformGlass:** wired 2026-11-09 to the NebulaKit site at `client/RobbieSchroeder/StillformGlass/nebulakit-stillformglass-site`. Dev 4280 (passed as `--port`, since the site pins 4277), gate 4281, tunnel `apollo-preview-stillformglass` (`dev-stillformglass.davis9001.dev`, davis9001.dev account, DNS route made with `cloudflared tunnel route dns`, approved by David). Browser door live 2026-11-09 (Worker version 5c9256cb).
+- **StillformGlass:** wired 2026-11-09 to the NebulaKit site at `client/RobbieSchroeder/StillformGlass/nebulakit-stillformglass-site`. Dev 4280 (passed as `--port`, since the site pins 4277), gate 4281, tunnel `apollo-preview-stillformglass` (`dev-stillformglass.davis9001.dev`, davis9001.dev account, DNS route made with `cloudflared tunnel route dns`, approved by David). Browser door live 2026-11-09 (Worker version 5c9256cb). Later that day: `root` + `public`, so the site is open at `/` with no sign-in.
 - **NebulaKit:** proved end to end on 2026-11-09. The test used the nebulakit-site dev server with the base line added temporarily (then reverted), the gate on 4279, and the `dev-nebulakit-5e7ddd.starspace.group` tunnel through `apollo-preview-nebulakit.yml`. It ran in headless Chromium against the built Worker, at phone and desktop widths. The units are down now, so the pane says the preview is down. That hostname is shared with `nebulakit-site-dev.yml`, which points straight at the dev server. Run only one of the two at a time.

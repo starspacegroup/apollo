@@ -36,6 +36,22 @@ export interface PreviewSite {
 	watch?: string;
 	/** The cloudflared config the tunnel unit runs (`~/.cloudflared/apollo-preview-<slug>.yml`). */
 	tunnelConfig?: string;
+	/**
+	 * The dev server serves at `/`, not under `/preview/<slug>` (David,
+	 * 2026-11-09: "it should be at the root url"). The browser tab on the
+	 * preview hostname then works with every absolute link the site has; the
+	 * gate strips the base off the Worker's requests, and the Activity frame is
+	 * a best-effort fallback (docs/preview.md).
+	 */
+	root?: boolean;
+	/**
+	 * The preview hostname is open to anybody with the URL: no Discord door
+	 * (David, 2026-11-09: "just drop the discord login thing for the preview
+	 * site"). The gate still refuses secrets and /@fs/ outside the project
+	 * (`previewDoor.ts` `devPathAllowed`). Off by default: every other preview
+	 * stays behind the sign-in.
+	 */
+	public?: boolean;
 	/** Said in the Activity when there is nothing to show. */
 	note?: string;
 }
@@ -43,6 +59,8 @@ export interface PreviewSite {
 export const PREVIEWS: Record<string, PreviewSite> = {
 	StillformGlass: {
 		slug: 'stillformglass',
+		root: true,
+		public: true,
 		origin: 'https://dev-stillformglass.davis9001.dev',
 		devPort: 4280,
 		gatePort: 4281,

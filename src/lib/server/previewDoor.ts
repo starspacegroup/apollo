@@ -163,3 +163,33 @@ export async function door(req: Request, deps: DoorDeps): Promise<DoorVerdict> {
 	}
 	return { pass: true, member: c.m };
 }
+
+/**
+ * Whether a path may reach the dev server from the open internet: never a
+ * dotfile or dot-directory (`.env`, `.dev.vars`, `.git`, `.wrangler`), never a
+ * key or certificate, and `/@fs/` only inside the project (`cwd`). Vite has
+ * its own `server.fs.deny`; this is the second lock, at the gate. Checked on
+ * the decoded path, so `%2e` and friends are the same as the plain form.
+ */
+export function devPathAllowed(pathname: string, cwd: string | undefined): boolean {
+	let p: string;
+	try {
+		p = decodeURIComponent(pathname);
+	} catch {
+		return false;
+	}
+	if (p.includes('\\') || p.includes('\0')) return false;
+	const segs = p.split('/');
+	if (segs.some((s) => s === '..')) return false;
+	if (/\.(pem|key|crt|p12|pfx)$/i.test(p)) return false;
+	if (p.startsWith('/@fs/')) {
+		if (!cwd) return false;
+		const root = cwd.replace(/\/+$/, '') + '/';
+		const target = p.slice('/@fs'.length);
+		if (!target.startsWith(root)) return false;
+		// Inside the project, dot paths are refused too (below).
+		segs.splice(0, segs.length, ...target.slice(root.length).split('/'));
+	}
+	// `.vite` (optimised deps under node_modules) and `.well-known` are what a dev server legitimately serves from dot paths.
+	return !segs.some((s) => s.startsWith('.') && s !== '.vite' && s !== '.well-known' && s !== '');
+}

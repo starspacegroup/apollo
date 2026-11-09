@@ -22,10 +22,13 @@ const n = process.argv[1].toLowerCase();
 const e = Object.entries(PREVIEWS).find(([k]) => k.toLowerCase() === n);
 if (!e) process.exit(3);
 const s = e[1];
-console.log([s.slug, s.devPort ?? "", s.gatePort ?? "", s.cwd ?? "", s.tunnelConfig ?? "", s.dev ?? ""].join("\t"));
+console.log([s.slug, s.devPort ?? "", s.gatePort ?? "", s.cwd ?? "", s.tunnelConfig ?? "", s.dev ?? "", s.root ? "root" : ""].join("\t"));
 ' "$project")" || { echo "no preview named $project in previews.config.ts" >&2; exit 2; }
-IFS=$'\t' read -r slug devport gateport cwd tunnelcfg devcmd <<<"$cfg"
+IFS=$'\t' read -r slug devport gateport cwd tunnelcfg devcmd mode <<<"$cfg"
 u="apollo-preview-$slug"
+# A root-served site (previews.config `root`) runs with no base path.
+baseenv=(--setenv "APOLLO_PREVIEW_BASE=/preview/$slug")
+if [[ "$mode" == root ]]; then baseenv=(); fi
 
 case "$action" in
 up)
@@ -38,7 +41,7 @@ up)
 		exit 2
 	}
 	systemctl --user is-active -q "$u-dev" || systemd-run --user --unit "$u-dev" --collect \
-		--working-directory "$cwd" --setenv "APOLLO_PREVIEW_BASE=/preview/$slug" \
+		--working-directory "$cwd" "${baseenv[@]}" \
 		--setenv "PATH=$PATH" bash -lc "exec $devcmd"
 	for _ in $(seq 60); do curl -s -o /dev/null "http://127.0.0.1:$devport/" && break; sleep 1; done
 	systemctl --user is-active -q "$u-gate" || systemd-run --user --unit "$u-gate" --collect \
