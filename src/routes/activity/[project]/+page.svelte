@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { brandOf, type Board, type Member, type RoomView } from '$lib/board';
 	import { api, face, getSdk } from '$lib/activity';
+	import PreviewPane from '$lib/PreviewPane.svelte';
 	import type { PageData } from './$types';
 
 	/**
@@ -43,6 +44,8 @@
 	let seats = $state<string[]>([]);
 	/** The team's own on/off for the project, behind a toggle so the call's switches stay simple. */
 	let teamMode = $state(false);
+	/** The live dev preview of the project's site (docs/preview.md), in place of the call. */
+	let previewMode = $state(false);
 	/**
 	 * The room the call is in: the project's own, or one of its channels (David, 2026-10-14: *"in
 	 * the activity we should be able to select which channel we are in which changes which agents
@@ -532,7 +535,14 @@
 		{#if brand.logo}<img class="mark" src={brand.logo} alt="" />{/if}
 		<h1>{project}</h1>
 		<span class="grow"></span>
-		{#if manager}
+		<button
+			class="ghost mode"
+			class:active={previewMode}
+			onclick={() => (previewMode = !previewMode)}
+			title={previewMode ? 'Back to the call' : 'The live dev build of the site'}
+			>{previewMode ? 'Call' : 'Preview'}</button
+		>
+		{#if manager && !previewMode}
 			<button
 				class="ghost mode"
 				class:active={teamMode}
@@ -549,7 +559,7 @@
 			{home ? (thinking ? 'thinking' : speaking ? 'speaking' : 'listening') : 'away'}
 		</span>
 	</header>
-	{#if !teamMode && channels.length > 1}
+	{#if !teamMode && !previewMode && channels.length > 1}
 		<nav class="rooms" aria-label="Channel">
 			{#each channels as r (r.room)}
 				<button
@@ -566,7 +576,9 @@
 		</nav>
 	{/if}
 
-	{#if error}
+	{#if previewMode}
+		<PreviewPane {project} />
+	{:else if error}
 		<p class="bad center">{error}</p>
 	{:else if !board}
 		<p class="dim center">Reading the board…</p>

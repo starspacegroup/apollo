@@ -482,7 +482,8 @@ export function isActivityLaunch(url: URL): boolean {
  * the gate whatever the route itself would say.
  */
 export const GUEST_PATHS = ['/', '/board', '/live', '/api/board', '/api/intents'];
-export const GUEST_PREFIXES = ['/api/face/'];
+// `/api/preview/<project>` answers per project itself (`mayPreview`).
+export const GUEST_PREFIXES = ['/api/face/', '/api/preview/'];
 
 /**
  * The gate's decision for one request (`hooks.server.ts`): `open` for a path

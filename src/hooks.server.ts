@@ -11,6 +11,7 @@ import {
 	sessionMemberId
 } from '$lib/server/access';
 import { dev } from '$app/environment';
+import { handlePreview, previewDeps } from '$lib/server/previewProxy';
 
 /**
  * Two doors, one `locals.auth()`.
@@ -119,4 +120,25 @@ const ownerOnly: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle = sequence(authHandle, pass, ownerOnly);
+/**
+ * The live dev preview (docs/preview.md). Everything under `/preview/` is
+ * answered here, ahead of the owner gate, by `handlePreview` — which lets
+ * nothing through without a token minted for that project by
+ * `/api/preview/<project>` (itself behind the gate and a per-project check).
+ * The frame is a sandboxed opaque origin and carries no pass or cookie, so the
+ * token is its only credential; nothing under `/preview/` falls through to a
+ * route.
+ */
+const preview: Handle = async ({ event, resolve }) => {
+	if (!event.url.pathname.startsWith('/preview/')) return resolve(event);
+	const db = event.platform?.env?.DB as D1Database | undefined;
+	return handlePreview(
+		event.request,
+		previewDeps(
+			{ AUTH_SECRET: env.AUTH_SECRET, APOLLO_PREVIEW_KEY: env.APOLLO_PREVIEW_KEY, DB: db },
+			parseOwners(env.APOLLO_OWNER)
+		)
+	);
+};
+
+export const handle = sequence(preview, authHandle, pass, ownerOnly);

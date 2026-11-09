@@ -1,0 +1,170 @@
+/**
+ * The machine half of the live preview (docs/preview.md): the only thing the
+ * preview tunnel reaches.
+ *
+ *   bun preview-gate/gate.ts <Project>
+ *
+ * It listens on 127.0.0.1:<gatePort> and refuses every request that does not
+ * carry the Worker's key (`x-apollo-preview-key`, compared in constant time
+ * against APOLLO_PREVIEW_KEY or ~/.config/apollo/preview.key). What passes is
+ * handed to the dev server on 127.0.0.1:<devPort> with the key and the
+ * Host stripped — the dev server sees `localhost`, as it would from a browser
+ * on this machine — WebSockets (hot reload) included. `/__apollo/status`
+ * answers whether the dev server is up and when the watched source last
+ * changed. The dev server itself has no login, so the tunnel never points at
+ * it: it points here.
+ */
+import { readFileSync, statSync, watch } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+import { PREVIEWS } from '../src/lib/server/previews.config';
+
+const KEY_HEADER = 'x-apollo-preview-key';
+const name = process.argv[2];
+const site = Object.entries(PREVIEWS).find(([n]) => n.toLowerCase() === name?.toLowerCase())?.[1];
+if (!site || !site.devPort || !site.gatePort) {
+	console.error(`no runnable preview for ${name ?? '(none)'} in previews.config.ts`);
+	process.exit(2);
+}
+const devPort = site.devPort;
+
+function loadKey(): string {
+	const k =
+		process.env.APOLLO_PREVIEW_KEY ??
+		readFileSync(join(homedir(), '.config/apollo/preview.key'), 'utf8');
+	const key = k.trim();
+	if (key.length < 32) {
+		console.error('the preview key is missing or too short');
+		process.exit(2);
+	}
+	return key;
+}
+const key = Buffer.from(loadKey());
+
+function keyOk(h: string | null): boolean {
+	if (!h) return false;
+	const b = Buffer.from(h);
+	return b.length === key.length && timingSafeEqual(b, key);
+}
+
+// ── Last change ─────────────────────────────────────────────────────────────
+const watchDir = site.watch ?? (site.cwd ? join(site.cwd, 'src') : null);
+let lastChange: number | null = null;
+
+async function newest(dir: string, depth = 0): Promise<number> {
+	let best = 0;
+	if (depth > 8) return best;
+	for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+		if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+		const p = join(dir, e.name);
+		if (e.isDirectory()) best = Math.max(best, await newest(p, depth + 1));
+		else best = Math.max(best, (await stat(p).catch(() => null))?.mtimeMs ?? 0);
+	}
+	return best;
+}
+if (watchDir) {
+	try {
+		statSync(watchDir);
+		lastChange = Math.floor((await newest(watchDir)) / 1000) || null;
+		watch(watchDir, { recursive: true }, () => {
+			lastChange = Math.floor(Date.now() / 1000);
+		});
+	} catch {
+		lastChange = null;
+	}
+}
+
+async function devUp(): Promise<boolean> {
+	try {
+		await fetch(`http://127.0.0.1:${devPort}/`, {
+			signal: AbortSignal.timeout(1500),
+			redirect: 'manual'
+		});
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function forwardHeaders(from: Headers): Headers {
+	const h = new Headers();
+	from.forEach((v, k) => {
+		const l = k.toLowerCase();
+		if (l === KEY_HEADER || l === 'host' || l.startsWith('cf-') || l === 'cdn-loop') return;
+		if (l === 'x-forwarded-for' || l === 'x-forwarded-proto') return;
+		h.set(k, v);
+	});
+	h.set('host', `localhost:${devPort}`);
+	return h;
+}
+
+interface Pipe {
+	path: string;
+	protocol: string | null;
+	up?: WebSocket;
+	queue: (string | Buffer)[];
+}
+
+const server = Bun.serve<Pipe>({
+	hostname: '127.0.0.1',
+	port: site.gatePort,
+	async fetch(req, srv) {
+		if (!keyOk(req.headers.get(KEY_HEADER))) {
+			return new Response('forbidden', { status: 403 });
+		}
+		const url = new URL(req.url);
+		if (url.pathname === '/__apollo/status') {
+			return Response.json({ dev_up: await devUp(), last_change: lastChange, port: devPort });
+		}
+		if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+			const protocol = req.headers.get('sec-websocket-protocol');
+			const ok = srv.upgrade(req, {
+				data: { path: url.pathname + url.search, protocol, queue: [] },
+				headers: protocol ? { 'sec-websocket-protocol': protocol.split(',')[0].trim() } : {}
+			});
+			return ok ? undefined : new Response('upgrade failed', { status: 400 });
+		}
+		try {
+			const r = await fetch(`http://127.0.0.1:${devPort}${url.pathname}${url.search}`, {
+				method: req.method,
+				headers: forwardHeaders(req.headers),
+				body: req.method === 'GET' || req.method === 'HEAD' ? undefined : req.body,
+				redirect: 'manual'
+			});
+			const h = new Headers(r.headers);
+			h.delete('content-encoding');
+			h.delete('content-length');
+			return new Response(r.body, { status: r.status, headers: h });
+		} catch {
+			return new Response('the dev server is not running', { status: 502 });
+		}
+	},
+	websocket: {
+		open(ws) {
+			const d = ws.data;
+			const proto = d.protocol ? d.protocol.split(',').map((s) => s.trim()) : undefined;
+			const up = new WebSocket(`ws://127.0.0.1:${devPort}${d.path}`, proto);
+			d.up = up;
+			up.binaryType = 'nodebuffer' as BinaryType;
+			up.onopen = () => {
+				for (const m of d.queue) up.send(m);
+				d.queue = [];
+			};
+			up.onmessage = (e) => ws.send(e.data as string);
+			up.onclose = () => ws.close();
+			up.onerror = () => ws.close();
+		},
+		message(ws, msg) {
+			const up = ws.data.up;
+			if (up?.readyState === WebSocket.OPEN) up.send(msg);
+			else ws.data.queue.push(msg);
+		},
+		close(ws) {
+			ws.data.up?.close();
+		}
+	}
+});
+
+console.log(`apollo preview gate for ${name}: 127.0.0.1:${server.port} → 127.0.0.1:${devPort}`);
