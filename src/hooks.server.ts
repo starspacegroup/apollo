@@ -3,7 +3,13 @@ import { env } from '$env/dynamic/private';
 import type { Handle } from '@sveltejs/kit';
 import { handle as authHandle } from './auth';
 import { PASS_COOKIE, readPass } from '$lib/server/ticket';
-import { gate, isActivityLaunch, parseOwners, sessionMemberId } from '$lib/server/access';
+import {
+	gate,
+	hasStanding,
+	isActivityLaunch,
+	parseOwners,
+	sessionMemberId
+} from '$lib/server/access';
 import { dev } from '$app/environment';
 
 /**
@@ -49,14 +55,18 @@ const pass: Handle = async ({ event, resolve }) => {
 };
 
 /**
- * The owner's, and nobody else's (David, 2026-10-05: "make sure that it's
- * only accessible by me on discord login").
+ * The owner's, and the grant ladder's (David, 2026-10-05: "make sure that
+ * it's only accessible by me on discord login"; opened to the ladder at his
+ * word 2026-11-09, plans/client-projects.md §3.5).
  *
- * Every page and every API answers only a session whose id is named in
- * `APOLLO_OWNER`. Somebody signed out is sent to the hub's Discord login,
- * which hands back a one-time ticket at `/auth/sso`; somebody signed in who
- * is not the owner is refused outright. No owner named means nobody: a
- * Worker that cannot say who its owner is fails closed.
+ * The owner, named in `APOLLO_OWNER`, passes everywhere. Somebody signed out
+ * is sent to the hub's Discord login, which hands back a one-time ticket at
+ * `/auth/sso`. Somebody signed in who holds no grant (and is not an admin) is
+ * refused outright, as before. Somebody holding at least one grant reaches
+ * the board, Live, `/api/board`, `/api/intents` and the faces, and nothing
+ * else (`GUEST_PATHS`); what those answer is cut to their projects by
+ * `visibleBoard`, and what they may ask for is `mayAsk`'s. No grant store
+ * bound means nobody but the owner: it fails closed.
  *
  * Left open: the ticket's landing, the build's static files, and
  * `/api/link/*`, which the daemon reaches with its own bearer token and
@@ -82,8 +92,18 @@ const ownerOnly: Handle = async ({ event, resolve }) => {
 	} catch {
 		user = undefined;
 	}
-	const verdict = gate(path, sessionMemberId(user), parseOwners(env.APOLLO_OWNER));
-	if (verdict === 'open' || verdict === 'pass') return resolve(event);
+	const id = sessionMemberId(user);
+	const owners = parseOwners(env.APOLLO_OWNER);
+	let granted = false;
+	if (id && !owners.includes(id)) {
+		try {
+			granted = await hasStanding(event.platform?.env?.DB, id);
+		} catch {
+			granted = false;
+		}
+	}
+	const verdict = gate(path, id, owners, granted);
+	if (verdict === 'open' || verdict === 'pass' || verdict === 'guest') return resolve(event);
 	if (verdict === 'unauthorized') {
 		return new Response(JSON.stringify({ error: 'sign in first' }), {
 			status: 401,
@@ -93,13 +113,10 @@ const ownerOnly: Handle = async ({ event, resolve }) => {
 	if (verdict === 'login') {
 		return new Response(null, { status: 303, headers: { location: env.APOLLO_LOGIN || LOGIN } });
 	}
-	{
-		return new Response(
-			'<!doctype html><meta charset="utf-8"><title>Apollo</title><body style="background:#05070d;color:#dbe6f5;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>This is a private board. You are signed in, but it is not yours.</p>',
-			{ status: 403, headers: { 'content-type': 'text/html; charset=utf-8' } }
-		);
-	}
-	return resolve(event);
+	return new Response(
+		'<!doctype html><meta charset="utf-8"><title>Apollo</title><body style="background:#05070d;color:#dbe6f5;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>This is a private board. You are signed in, but it is not yours.</p>',
+		{ status: 403, headers: { 'content-type': 'text/html; charset=utf-8' } }
+	);
 };
 
 export const handle = sequence(authHandle, pass, ownerOnly);

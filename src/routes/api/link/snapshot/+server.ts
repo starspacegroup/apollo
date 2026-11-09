@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { authorise, type LinkEnv } from '$lib/server/link';
+import { daemonGrants, syncDaemonGrants } from '$lib/server/access';
 import type { RequestHandler } from './$types';
 
 /** Keep the whole board in the trail at most this often. */
@@ -99,8 +100,27 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		}
 	}
 
+	/**
+	 * The daemon's grants, copied (plans/client-projects.md §3.3 "out",
+	 * 2026-11-09). Absent from an older daemon's snapshot, in which case D1 is
+	 * left as it is; an empty list takes back every grant the daemon gave.
+	 * Like the trail, a failure here is named, not fatal: the board is stored.
+	 */
+	let grants_error: string | undefined;
+	const grants = daemonGrants((board as { access?: unknown }).access);
+	if (env.DB && grants) {
+		try {
+			await syncDaemonGrants(env.DB, grants);
+		} catch (e) {
+			grants_error = e instanceof Error ? e.message : String(e);
+			console.error('grant sync failed:', grants_error);
+		}
+	}
+
 	return json({
 		ok: true,
+		...(grants ? { grants: grants.length } : {}),
+		...(grants_error ? { grants_error } : {}),
 		stored: { kv: !!env.APOLLO_SNAPSHOT, d1: !!env.DB && !trail_error },
 		...(trail_error ? { trail_error } : {})
 	});

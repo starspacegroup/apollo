@@ -59,8 +59,11 @@ describe('who may ask for what', () => {
 		expect(mayAsk('autonomy.lower', { level: 'off' }, 'guest', jay)).toMatch(/owner/);
 		expect(mayAsk('switch.off', { capability: 'push' }, 'guest', jay)).toMatch(/owner/);
 		expect(mayAsk('pause', { minutes: 60 }, 'guest', jay)).toMatch(/owner/);
-		expect(mayAsk('attention.resolve', { id: 3 }, 'guest', jay)).toBeNull();
-		expect(mayAsk('attention.resolve', { id: 3 }, 'guest', [jay[0]])).toMatch(/manage no project/);
+		expect(mayAsk('attention.resolve', { id: 3, project: 'Anzu' }, 'guest', jay)).toBeNull();
+		expect(mayAsk('attention.resolve', { id: 3 }, 'guest', jay)).toMatch(/not on your board/);
+		expect(mayAsk('attention.resolve', { id: 3, project: 'Anzu' }, 'guest', [jay[0]])).toMatch(
+			/do not manage/
+		);
 		expect(mayAsk('run', {}, 'guest', jay)).toMatch(/not something/);
 	});
 

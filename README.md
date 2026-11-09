@@ -72,6 +72,16 @@ cap its autonomy, name its team, mark its attention seen). Lowering the whole
 fleet is the owner's and an admin's alone, and nothing on the wire can raise
 anything, whoever holds it — the machine decides under the dial as before.
 
+**The gate (2026-11-09).** The owner passes everywhere. A guest with at least
+one grant (or an admin) reaches the board, Live, `/api/board`, `/api/intents`
+and the faces — nothing else; with no grant, the private-board 403. A grant on
+`<Name>` covers `<Name>/site`. A guest's board is built field by field, never
+spread from the snapshot, so a new daemon field stays home until it is cut on
+purpose. The grants themselves come from the daemon's `access_grants`, copied
+into D1 on every push (`granted_by = 'daemon:…'`); a grant made at `/access`
+lives beside them and is never taken back by a push. Tests:
+`src/lib/server/access.guest.spec.ts`, including property tests.
+
 The owner is whoever the Worker names: `APOLLO_OWNER=discord:<your user id>`
 (comma-separated for more than one). With no owner named, the first person to
 sign in on a fresh database becomes the owner, so a new deploy has one — name

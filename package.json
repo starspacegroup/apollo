@@ -29,6 +29,7 @@
 		"@types/node": "^24.9.2",
 		"@types/ws": "^8.18.1",
 		"@vitest/browser": "^3.2.4",
+		"fast-check": "^3.23.2",
 		"playwright": "^1.55.1",
 		"prettier": "^3.6.2",
 		"prettier-plugin-svelte": "^3.4.0",
