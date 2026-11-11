@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, rememberLaunch, setPass, setSdk } from '$lib/activity';
+	import { api, getSdk, launchQuery, rememberLaunch, setPass, setSdk } from '$lib/activity';
 	import { landing } from '$lib/launch';
 	import type { Board } from '$lib/board';
 	import type { PageData } from './$types';
@@ -31,7 +31,20 @@
 	let choices: { name: string; color: string | null; logo: string | null }[] = $state([]);
 
 	onMount(async () => {
-		const frame = new URLSearchParams(location.search).get('frame_id');
+		let frame = new URLSearchParams(location.search).get('frame_id');
+		// The back button returns here as `?frame_id=kept` (2026-11-11: it
+		// re-ran the handshake with no `instance_id` and died on "instance_id
+		// query param is not defined"). Coming back is choosing a project, so
+		// reuse the live SDK and show the list; with no SDK in memory, put the
+		// launch query Discord gave us back on the URL before starting over.
+		const returning = frame === 'kept';
+		if (returning && !getSdk()) {
+			const saved = launchQuery();
+			if (saved) {
+				history.replaceState(history.state, '', `/activity?${saved}`);
+				frame = new URLSearchParams(saved).get('frame_id');
+			}
+		}
 		if (!frame) {
 			failed = 'This page only opens inside Discord, as the Apollo activity.';
 			return;
@@ -42,42 +55,48 @@
 			return;
 		}
 		try {
-			step = 'Talking to Discord…';
-			const { DiscordSDK } = await import('@discord/embedded-app-sdk');
-			const sdk = new DiscordSDK(data.clientId);
-			await sdk.ready();
-			step = 'Asking who you are…';
-			// Discord refuses this authorize while the application has no
-			// redirect registered at all ("Missing redirect_uri", 2026-10-12),
-			// even though the code comes back over the SDK and no redirect is
-			// ever followed. The SDK takes none; one is registered on the
-			// application's OAuth2 page and that is enough.
-			const { code } = await sdk.commands.authorize({
-				client_id: data.clientId,
-				response_type: 'code',
-				state: '',
-				prompt: 'none',
-				// `rpc.voice.read` is for the speaking events the project page shows.
-				scope: ['identify', 'rpc.voice.read']
-			});
-			step = 'Signing in…';
-			const res = await fetch('/api/activity/token', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ code })
-			});
-			if (!res.ok) {
-				failed = `Sign-in refused (${res.status}).`;
-				return;
+			let sdk = returning ? getSdk() : null;
+			if (!sdk) {
+				step = 'Talking to Discord…';
+				const { DiscordSDK } = await import('@discord/embedded-app-sdk');
+				sdk = new DiscordSDK(data.clientId);
+				await sdk.ready();
+				step = 'Asking who you are…';
+				// Discord refuses this authorize while the application has no
+				// redirect registered at all ("Missing redirect_uri", 2026-10-12),
+				// even though the code comes back over the SDK and no redirect is
+				// ever followed. The SDK takes none; one is registered on the
+				// application's OAuth2 page and that is enough.
+				const { code } = await sdk.commands.authorize({
+					client_id: data.clientId,
+					response_type: 'code',
+					state: '',
+					prompt: 'none',
+					// `rpc.voice.read` is for the speaking events the project page shows.
+					scope: ['identify', 'rpc.voice.read']
+				});
+				step = 'Signing in…';
+				const res = await fetch('/api/activity/token', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ code })
+				});
+				if (!res.ok) {
+					failed = `Sign-in refused (${res.status}).`;
+					return;
+				}
+				const { access_token, pass } = (await res.json()) as {
+					access_token: string;
+					pass?: string;
+				};
+				setPass(pass);
+				const auth = await sdk.commands.authenticate({ access_token });
+				if (!auth) {
+					failed = 'Discord did not confirm the sign-in.';
+					return;
+				}
+				setSdk(sdk);
 			}
-			const { access_token, pass } = (await res.json()) as { access_token: string; pass?: string };
-			setPass(pass);
-			const auth = await sdk.commands.authenticate({ access_token });
-			if (!auth) {
-				failed = 'Discord did not confirm the sign-in.';
-				return;
-			}
-			setSdk(sdk);
 
 			step = 'Finding the room…';
 			const b = await api('/api/board');
@@ -101,9 +120,10 @@
 			const named = sdk.customId
 				? (board.projects ?? []).find((p) => p.name.toLowerCase() === sdk.customId!.toLowerCase())
 				: undefined;
-			const to =
-				landing(board, sdk.channelId) ??
-				(named ? `/activity/${encodeURIComponent(named.name)}` : null);
+			const to = returning
+				? null
+				: (landing(board, sdk.channelId) ??
+					(named ? `/activity/${encodeURIComponent(named.name)}` : null));
 			if (to) {
 				await goto(to);
 				return;

@@ -60,6 +60,11 @@ export function rememberLaunch(search: string) {
 	if (q.has('frame_id') && q.get('frame_id') !== 'kept') store(LAUNCH_KEY, q.toString());
 }
 
+/** The launch query remembered by `rememberLaunch`, or null. */
+export function launchQuery(): string | null {
+	return stored(LAUNCH_KEY);
+}
+
 /**
  * Reload into a new build without losing the place: back through the door,
  * which re-runs the SDK handshake (silent after the first consent) and then
