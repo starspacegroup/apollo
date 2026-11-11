@@ -4,6 +4,7 @@
 	import { brandOf, type Board, type Member, type RoomView } from '$lib/board';
 	import { api, face, getSdk } from '$lib/activity';
 	import PreviewPane from '$lib/PreviewPane.svelte';
+	import { liveSpeaker, SPEAKING_STALE_MS } from '$lib/speaking';
 	import type { PageData } from './$types';
 
 	/**
@@ -35,6 +36,14 @@
 	let hearing = $state(false);
 	let thinking = $state(false);
 	let speaking = $state<string | null>(null);
+	let now = $state(Date.now());
+	let speakingBackstop: ReturnType<typeof setTimeout> | null = null;
+	/** Set whose line is playing; a line whose end never arrives lets go after a sentence's length. */
+	function setSpeaking(who: string | null) {
+		speaking = who;
+		if (speakingBackstop) clearTimeout(speakingBackstop);
+		speakingBackstop = who ? setTimeout(() => (speaking = null), SPEAKING_STALE_MS) : null;
+	}
 	let caption = $state<{ who: string; text: string; mine: boolean } | null>(null);
 	let note = $state<string | null>(null);
 	let draft = $state('');
@@ -122,7 +131,8 @@
 
 	function stateOf(m: Member, on: boolean): string {
 		const h = m.handle.toLowerCase();
-		if (speaking?.toLowerCase() === h || live?.speaking?.toLowerCase() === h) return 'speaking';
+		if (speaking?.toLowerCase() === h || liveSpeaker(live, now)?.toLowerCase() === h)
+			return 'speaking';
 		if (working.has(h)) return 'working';
 		if (on && (thinking || live?.thinking)) return 'thinking';
 		return on ? '' : 'off';
@@ -276,6 +286,7 @@
 			ws.onclose = () => {
 				sock = null;
 				home = false;
+				setSpeaking(null);
 				setTimeout(connect, retry);
 				retry = Math.min(retry * 2, 30000);
 			};
@@ -290,6 +301,7 @@
 		switch (m.t) {
 			case 'home':
 				home = !!m.on;
+				if (!home) setSpeaking(null);
 				break;
 			case 'heard':
 				hearing = false;
@@ -300,7 +312,7 @@
 				if (typeof m.thinking === 'boolean') thinking = m.thinking;
 				if (typeof m.note === 'string') note = m.note;
 				// Apollo in the voice channel says who is speaking as it happens.
-				if ('speaking' in m) speaking = typeof m.speaking === 'string' ? m.speaking : null;
+				if ('speaking' in m) setSpeaking(typeof m.speaking === 'string' ? m.speaking : null);
 				break;
 			case 'channel':
 				if (typeof m.room === 'string') callRoom = m.room;
@@ -345,11 +357,11 @@
 		const next = playQueue.shift()!;
 		const a = new Audio(URL.createObjectURL(next.blob));
 		playing = a;
-		speaking = next.who;
+		setSpeaking(next.who);
 		const done = () => {
 			URL.revokeObjectURL(a.src);
 			playing = null;
-			speaking = null;
+			setSpeaking(null);
 			playNext();
 		};
 		a.onended = done;
@@ -515,8 +527,10 @@
 		read();
 		connect();
 		const r = setInterval(read, 5000);
+		const tick = setInterval(() => (now = Date.now()), 5000);
 		return () => {
 			clearInterval(r);
+			clearInterval(tick);
 			stopMic();
 			sock?.close();
 		};

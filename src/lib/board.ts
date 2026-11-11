@@ -270,6 +270,8 @@ export interface VoiceView {
 	hearing: string[];
 	/** The handle whose line is being read aloud, or null. */
 	speaking: string | null;
+	/** When `speaking` was set, unix seconds; absent from an older apollo-voice. */
+	speakingSince?: number | null;
 	/** A spoken line went to the team and nothing has come back yet. */
 	thinking: boolean;
 	heard: { who: string; text: string; at: number }[];
