@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { MemoryD1 } from './d1-memory';
 import { emptyBoard } from '$lib/board';
 import {
 	isActivityLaunch,
 	levelFor,
 	mayAsk,
 	memberId,
+	addPerson,
+	parseDiscordId,
 	parseOwners,
 	sessionMemberId,
 	viewerOf,
@@ -207,5 +212,62 @@ describe('the Activity door', async () => {
 		);
 		expect(isActivityLaunch(new URL('https://apollo.starspace.group/'))).toBe(false);
 		expect(isActivityLaunch(new URL('https://apollo.starspace.group/live?frame_id=a'))).toBe(false);
+	});
+});
+
+describe('adding a person by Discord id', () => {
+	it('reads an id however it was pasted, and nothing that is not one', () => {
+		expect(parseDiscordId('562402753041793048')).toBe('discord:562402753041793048');
+		expect(parseDiscordId(' <@562402753041793048> ')).toBe('discord:562402753041793048');
+		expect(parseDiscordId('<@!562402753041793048>')).toBe('discord:562402753041793048');
+		expect(parseDiscordId('discord:562402753041793048')).toBe('discord:562402753041793048');
+		for (const bad of ['', 'jay', '12345', '<@abc>', '5624027530417930481234567', 'github:5']) {
+			expect(parseDiscordId(bad)).toBeNull();
+		}
+	});
+});
+
+describe('addPerson', () => {
+	const schema = readFileSync(
+		fileURLToPath(new URL('../../../migrations/0002_access.sql', import.meta.url)),
+		'utf8'
+	);
+	const open = () => {
+		const d = new MemoryD1(schema);
+		return { d, db: d as unknown as Parameters<typeof addPerson>[0] };
+	};
+	const rows = (d: MemoryD1, sql: string) =>
+		(d.prepare(sql) as unknown as { all: () => Promise<{ results: unknown[] }> }).all();
+
+	it('makes a guest who has never signed in, with a grant on each project', async () => {
+		const { d, db } = open();
+		await addPerson(
+			db,
+			{ id: 'discord:562402753041793048', name: 'Jay', projects: ['Anzu', '*'], level: 'view' },
+			'discord:1'
+		);
+		const m = (await rows(d, 'SELECT id, name, role, last_seen FROM members')).results;
+		expect(m).toEqual([
+			{ id: 'discord:562402753041793048', name: 'Jay', role: 'guest', last_seen: 0 }
+		]);
+		const g = (await rows(d, 'SELECT project, level FROM grants ORDER BY project')).results;
+		expect(g).toEqual([
+			{ project: '*', level: 'view' },
+			{ project: 'Anzu', level: 'view' }
+		]);
+	});
+
+	it('never demotes or renames somebody who is already a member', async () => {
+		const { d, db } = open();
+		await d.exec(
+			"INSERT INTO members VALUES ('discord:5624027530417930', 'Real Name', NULL, 'admin', 1, 2)"
+		);
+		await addPerson(
+			db,
+			{ id: 'discord:5624027530417930', name: 'x', projects: ['Anzu'], level: 'manager' },
+			'discord:1'
+		);
+		const m = (await rows(d, 'SELECT name, role, last_seen FROM members')).results;
+		expect(m).toEqual([{ name: 'Real Name', role: 'admin', last_seen: 2 }]);
 	});
 });

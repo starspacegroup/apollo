@@ -45,6 +45,50 @@
 		}
 	}
 
+	// The "add someone" form: a Discord id (or @mention), a name for the list
+	// until they sign in, the projects, and one level for all of them.
+	let addId = $state('');
+	let addName = $state('');
+	let addLevel = $state('view');
+	let addProjects: string[] = $state([]);
+	let addPick = $state('');
+	let added = $state('');
+
+	function pickProject() {
+		const p = addPick.trim();
+		const known = p === '*' || (access?.projects ?? []).includes(p);
+		if (p && known && !addProjects.includes(p)) addProjects = [...addProjects, p];
+		addPick = '';
+	}
+
+	async function addPerson() {
+		busy = true;
+		added = '';
+		try {
+			const res = await fetch('/api/access', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					add: { id: addId, name: addName, projects: addProjects, level: addLevel }
+				})
+			});
+			const body = (await res.json().catch(() => ({}))) as { error?: string; id?: string };
+			if (!res.ok) {
+				error = body.error ?? `HTTP ${res.status}`;
+				return;
+			}
+			added = `${addName || body.id} can now see ${
+				addProjects.includes('*') ? 'every project' : addProjects.join(', ')
+			} once they sign in.`;
+			addId = '';
+			addName = '';
+			addProjects = [];
+			await reload();
+		} finally {
+			busy = false;
+		}
+	}
+
 	function grantsOf(member: string) {
 		return (access?.grants ?? []).filter((g) => g.member === member);
 	}
@@ -80,6 +124,61 @@
 		<p class="note bad">{error}</p>
 	{:else if access}
 		{#if error}<p class="note bad">{error}</p>{/if}
+		{#if isOwner}
+			<section class="addbox">
+				<h2>Add someone</h2>
+				<p class="faint">
+					In Discord: Settings → Advanced → Developer Mode on, then right-click a person → Copy User
+					ID. Pasting an @mention works too. They need no sign-in first.
+				</p>
+				<div class="addrow">
+					<input
+						placeholder="Discord ID or @mention"
+						bind:value={addId}
+						disabled={busy}
+						spellcheck="false"
+					/>
+					<input placeholder="Name (optional)" bind:value={addName} disabled={busy} />
+					<select bind:value={addLevel} disabled={busy}>
+						<option value="view">view</option>
+						<option value="member">member</option>
+						<option value="manager">manager</option>
+					</select>
+				</div>
+				<div class="addrow">
+					<input
+						list="project-list"
+						placeholder="Add a project (type to search, or * for every project)"
+						bind:value={addPick}
+						disabled={busy}
+						onchange={pickProject}
+						onkeydown={(e) => e.key === 'Enter' && pickProject()}
+					/>
+					<datalist id="project-list">
+						<option value="*">every project</option>
+						{#each access.projects as p}<option value={p}></option>{/each}
+					</datalist>
+					<button
+						class="primary"
+						disabled={busy || !addId.trim() || addProjects.length === 0}
+						onclick={addPerson}>Add</button
+					>
+				</div>
+				{#if addProjects.length}
+					<div class="chips">
+						{#each addProjects as p}
+							<button
+								class="chip"
+								title="remove"
+								onclick={() => (addProjects = addProjects.filter((x) => x !== p))}
+								>{p === '*' ? 'every project' : p} ✕</button
+							>
+						{/each}
+					</div>
+				{/if}
+				{#if added}<p class="ok">{added}</p>{/if}
+			</section>
+		{/if}
 		{#if access.members.length === 0}
 			<p class="note">Nobody has signed in yet.</p>
 		{/if}
@@ -93,7 +192,9 @@
 						<div>
 							<b>{m.name}</b>
 							<span class="id">{m.id}</span>
-							<span class="seen">last seen {when(m.last_seen)}</span>
+							<span class="seen"
+								>{m.last_seen ? `last seen ${when(m.last_seen)}` : 'added, not signed in yet'}</span
+							>
 						</div>
 						<div class="role">
 							{#if isOwner && m.id !== access.me.id}
@@ -279,6 +380,47 @@
 		margin-top: 0.3rem;
 		padding-top: 0.5rem;
 		border-top: 1px dashed rgba(255, 255, 255, 0.1);
+	}
+	.addbox {
+		margin-top: 1rem;
+		padding: 0.9rem;
+		border: 1px solid rgba(89, 217, 255, 0.3);
+		border-radius: 0.6rem;
+		background: rgba(89, 217, 255, 0.04);
+	}
+	.addbox h2 {
+		margin: 0 0 0.3rem;
+		font-size: 1.05rem;
+	}
+	.addrow {
+		display: flex;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+		margin-top: 0.5rem;
+	}
+	.addrow input {
+		flex: 1 1 14rem;
+		font: inherit;
+		font-size: 0.9rem;
+		padding: 0.35rem 0.6rem;
+		border-radius: 0.4rem;
+		border: 1px solid rgba(255, 255, 255, 0.18);
+		background: rgba(0, 0, 0, 0.25);
+		color: inherit;
+	}
+	.chips {
+		display: flex;
+		gap: 0.4rem;
+		flex-wrap: wrap;
+		margin-top: 0.5rem;
+	}
+	button.primary {
+		background: rgba(89, 217, 255, 0.18);
+		border-color: rgba(89, 217, 255, 0.5);
+	}
+	.ok {
+		color: #7ad7a0;
+		margin: 0.6rem 0 0;
 	}
 	select,
 	button {

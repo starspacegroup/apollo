@@ -374,6 +374,48 @@ export async function ensureMember(
 	return { id, name, avatar, role, first_seen: existing?.first_seen ?? now, last_seen: now };
 }
 
+/**
+ * A Discord person as the owner would paste them: a bare id, `discord:id`, a
+ * mention (`<@id>` or `<@!id>`) or any of those with spaces around. Returns the
+ * member id, or null when it is not an id. A Discord id is 17 to 20 digits
+ * today; 15 to 22 leaves room without letting a stray number through.
+ */
+export function parseDiscordId(input: string): string | null {
+	const t = input
+		.trim()
+		.replace(/^<@!?/, '')
+		.replace(/>$/, '')
+		.replace(/^discord:/i, '')
+		.trim();
+	return /^\d{15,22}$/.test(t) ? memberId('discord', t) : null;
+}
+
+export interface NewPerson {
+	id: string;
+	name: string;
+	projects: string[];
+	level: Level;
+}
+
+/**
+ * Add somebody before they have ever signed in: a member row (a guest, with
+ * the name the owner gave) and a grant on each project, or on `'*'`. A person
+ * who already exists keeps their name and their role, so adding the owner or
+ * an admin to a project can never demote them; the grants are what is set.
+ * Their first sign-in fills in the real name and picture.
+ */
+export async function addPerson(db: D1Database, p: NewPerson, by: string): Promise<void> {
+	const now = Math.floor(Date.now() / 1000);
+	await db
+		.prepare(
+			`INSERT OR IGNORE INTO members (id, name, avatar, role, first_seen, last_seen)
+			 VALUES (?, ?, NULL, 'guest', ?, 0)`
+		)
+		.bind(p.id, p.name || p.id, now)
+		.run();
+	for (const project of p.projects) await setGrant(db, p.id, project, p.level, by);
+}
+
 export async function grantsOf(db: D1Database, member: string): Promise<Grant[]> {
 	const r = await db
 		.prepare(
