@@ -54,6 +54,7 @@ export const GET: RequestHandler = async ({ platform, locals }) => {
 	if (a instanceof Response) return a;
 	const kv = (platform?.env as Record<string, unknown> | undefined)?.APOLLO_SNAPSHOT;
 	let projects: string[] = [];
+	let people: unknown[] = [];
 	if (kv && typeof (kv as { get?: unknown }).get === 'function') {
 		const text = await (kv as { get: (k: string, t: string) => Promise<string | null> }).get(
 			'board',
@@ -61,7 +62,8 @@ export const GET: RequestHandler = async ({ platform, locals }) => {
 		);
 		if (text) {
 			try {
-				const b = JSON.parse(text) as { projects?: { name: string }[] };
+				const b = JSON.parse(text) as { projects?: { name: string }[]; people?: unknown[] };
+				people = Array.isArray(b.people) ? b.people : [];
 				projects = (b.projects ?? []).map((p) => p.name).sort((x, y) => x.localeCompare(y));
 			} catch {
 				projects = [];
@@ -73,6 +75,7 @@ export const GET: RequestHandler = async ({ platform, locals }) => {
 		members: await listMembers(a.db),
 		grants: await listGrants(a.db),
 		projects,
+		people,
 		levels: LEVELS,
 		roles: ROLES
 	});

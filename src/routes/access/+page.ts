@@ -18,6 +18,7 @@ export interface AccessData {
 		granted_at: number;
 	}[];
 	projects: string[];
+	people: { id: string; name: string; username: string; avatar: string; guilds: string[] }[];
 	levels: string[];
 	roles: string[];
 }

@@ -54,6 +54,35 @@
 	let addPick = $state('');
 	let added = $state('');
 
+	// The live filter over everybody in the Discord servers. It matches the
+	// name they go by, their username and their id, in any order of words.
+	let who = $state('');
+	let picked: { id: string; name: string; username: string; avatar: string } | null = $state(null);
+	const people = $derived(access?.people ?? []);
+	const known = $derived(new Set((access?.members ?? []).map((m) => m.id)));
+	const matches = $derived.by(() => {
+		const words = who.toLowerCase().split(/\s+/).filter(Boolean);
+		if (!words.length || picked) return [];
+		return people
+			.filter((p) => {
+				const hay = `${p.name} ${p.username} ${p.id}`.toLowerCase();
+				return words.every((w) => hay.includes(w));
+			})
+			.slice(0, 8);
+	});
+	const looksLikeId = $derived(/^(<@!?|discord:)?\d{15,22}>?$/i.test(who.trim()));
+	function choose(p: { id: string; name: string; username: string; avatar: string }) {
+		picked = p;
+		addId = p.id;
+		addName = p.name;
+		who = '';
+	}
+	function clearPick() {
+		picked = null;
+		addId = '';
+		addName = '';
+	}
+
 	function pickProject() {
 		const p = addPick.trim();
 		const known = p === '*' || (access?.projects ?? []).includes(p);
@@ -82,6 +111,7 @@
 			} once they sign in.`;
 			addId = '';
 			addName = '';
+			picked = null;
 			addProjects = [];
 			await reload();
 		} finally {
@@ -128,16 +158,71 @@
 			<section class="addbox">
 				<h2>Add someone</h2>
 				<p class="faint">
-					In Discord: Settings → Advanced → Developer Mode on, then right-click a person → Copy User
-					ID. Pasting an @mention works too. They need no sign-in first.
+					Search the people in your Discord servers. They need no sign-in first; once they do, their
+					own name and picture replace these.
 				</p>
+				{#if picked}
+					<div class="picked">
+						<img src={picked.avatar} alt="" />
+						<div>
+							<b>{picked.name}</b>
+							<span class="id">@{picked.username} · {picked.id}</span>
+						</div>
+						<button onclick={clearPick} disabled={busy}>change</button>
+					</div>
+				{:else}
+					<div class="finder">
+						<input
+							placeholder="Find someone — type a name or username"
+							bind:value={who}
+							disabled={busy}
+							spellcheck="false"
+							autocomplete="off"
+						/>
+						{#if matches.length}
+							<ul class="results">
+								{#each matches as p (p.id)}
+									<li>
+										<button class="person" onclick={() => choose(p)}>
+											<img src={p.avatar} alt="" loading="lazy" />
+											<span class="names"><b>{p.name}</b><span class="id">@{p.username}</span></span
+											>
+											<span class="where">{p.guilds.join(', ')}</span>
+											{#if known.has(`discord:${p.id}`)}<span class="chip">already added</span>{/if}
+										</button>
+									</li>
+								{/each}
+							</ul>
+						{:else if who.trim() && looksLikeId}
+							<ul class="results">
+								<li>
+									<button
+										class="person"
+										onclick={() => {
+											addId = who;
+											picked = {
+												id: who.replace(/\D/g, ''),
+												name: '',
+												username: 'by id',
+												avatar: 'https://cdn.discordapp.com/embed/avatars/0.png'
+											};
+											who = '';
+										}}
+									>
+										<span class="names"><b>Use this Discord id</b></span>
+									</button>
+								</li>
+							</ul>
+						{:else if who.trim()}
+							<p class="faint">
+								{people.length
+									? 'Nobody in the servers Apollo can see matches that. Paste their Discord id if they are somewhere else.'
+									: 'No server list yet. Paste a Discord id.'}
+							</p>
+						{/if}
+					</div>
+				{/if}
 				<div class="addrow">
-					<input
-						placeholder="Discord ID or @mention"
-						bind:value={addId}
-						disabled={busy}
-						spellcheck="false"
-					/>
 					<input placeholder="Name (optional)" bind:value={addName} disabled={busy} />
 					<select bind:value={addLevel} disabled={busy}>
 						<option value="view">view</option>
@@ -160,7 +245,7 @@
 					</datalist>
 					<button
 						class="primary"
-						disabled={busy || !addId.trim() || addProjects.length === 0}
+						disabled={busy || !picked || addProjects.length === 0}
 						onclick={addPerson}>Add</button
 					>
 				</div>
@@ -407,6 +492,75 @@
 		border: 1px solid rgba(255, 255, 255, 0.18);
 		background: rgba(0, 0, 0, 0.25);
 		color: inherit;
+	}
+	.finder {
+		position: relative;
+		margin-top: 0.5rem;
+	}
+	.finder input {
+		width: 100%;
+		font: inherit;
+		font-size: 0.95rem;
+		padding: 0.5rem 0.7rem;
+		border-radius: 0.45rem;
+		border: 1px solid rgba(255, 255, 255, 0.18);
+		background: rgba(0, 0, 0, 0.25);
+		color: inherit;
+	}
+	.results {
+		list-style: none;
+		margin: 0.3rem 0 0;
+		padding: 0.25rem;
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		border-radius: 0.5rem;
+		background: rgba(10, 14, 22, 0.97);
+	}
+	.person {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		width: 100%;
+		text-align: left;
+		border: 0;
+		background: transparent;
+		padding: 0.35rem 0.5rem;
+		border-radius: 0.4rem;
+	}
+	.person:hover {
+		background: rgba(89, 217, 255, 0.1);
+	}
+	.person img,
+	.picked img {
+		width: 2rem;
+		height: 2rem;
+		border-radius: 50%;
+		flex: none;
+	}
+	.names {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.where {
+		margin-left: auto;
+		color: var(--faint, #6b7280);
+		font-size: 0.75rem;
+	}
+	.picked {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+		margin-top: 0.5rem;
+		padding: 0.4rem 0.6rem;
+		border: 1px solid rgba(122, 215, 160, 0.4);
+		border-radius: 0.5rem;
+	}
+	.picked > div {
+		display: flex;
+		flex-direction: column;
+	}
+	.picked button {
+		margin-left: auto;
 	}
 	.chips {
 		display: flex;

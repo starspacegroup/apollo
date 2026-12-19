@@ -226,6 +226,15 @@ export interface Switches {
 	characters: { handle: string; autonomy: string | null; off: string[] }[];
 }
 
+/** Somebody in one of David's Discord servers, for the access page's filter. */
+export interface Person {
+	id: string;
+	name: string;
+	username: string;
+	avatar: string;
+	guilds: string[];
+}
+
 export interface Board {
 	schema: number;
 	generated_at: string;
@@ -258,6 +267,8 @@ export interface Board {
 	discord?: DiscordMap;
 	/** Apollo in a voice channel right now, as apollo-voice last wrote it. Absent when it is nowhere. */
 	voice?: VoiceView;
+	/** Owner and admins only: who is in the Discord servers. */
+	people?: Person[];
 }
 
 /** Where Apollo is listening and speaking (apollod `voice/`, 2026-10-12). */
