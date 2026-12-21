@@ -96,7 +96,9 @@ export const SHIM = `(() => {
 export function injectShim(html: string, src: string): string {
 	const tag = `<script src="${src}"></script>`;
 	const m = /<head[^>]*>/i.exec(html);
-	return m ? html.slice(0, m.index + m[0].length) + tag + html.slice(m.index + m[0].length) : tag + html;
+	return m
+		? html.slice(0, m.index + m[0].length) + tag + html.slice(m.index + m[0].length)
+		: tag + html;
 }
 
 export async function handlePreview(request: Request, deps: PreviewDeps): Promise<Response> {
