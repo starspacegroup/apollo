@@ -244,6 +244,9 @@
 					{#if viewer.avatar}<img class="avatar" src={viewer.avatar} alt="" />{/if}
 					{viewer.name} <b>{viewer.role}</b>
 				</span>
+				{#if viewer.role === 'owner'}<a class="chip link" href="/app" data-sveltekit-reload
+						>full app</a
+					>{/if}
 				{#if viewer.role !== 'guest'}<a class="chip link" href="/access">access</a>{/if}
 				<button class="chip link" onclick={() => signOut()}>sign out</button>
 			{:else if data.signedOut}

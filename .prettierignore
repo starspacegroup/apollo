@@ -7,3 +7,6 @@ bun.lockb
 
 # Miscellaneous
 /static/
+
+# Compiled from dafny/ by scripts/build-dafny.mjs
+/src/lib/server/generated/

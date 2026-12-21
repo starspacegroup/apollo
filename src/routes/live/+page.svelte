@@ -99,7 +99,12 @@
 	<header class="head">
 		<a class="brand" href="/live">Apollo</a>
 		<span class="badge"><span class="dot"></span>LIVE</span>
-		<nav class="links"><a href="/board">Board</a> <a href="/chat">Chat</a></nav>
+		<nav class="links">
+			<!-- The whole desktop app, passed through from home (`appDoor.ts`).
+			     A hook answers it, so the link is a full page load. -->
+			{#if board?.viewer?.role === 'owner'}<a href="/app" data-sveltekit-reload>Full app</a>{/if}
+			<a href="/board">Board</a> <a href="/chat">Chat</a>
+		</nav>
 		<span class="clock">{new Date(now).toLocaleTimeString([], { hour12: false })}</span>
 	</header>
 

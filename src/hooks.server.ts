@@ -12,6 +12,7 @@ import {
 } from '$lib/server/access';
 import { dev } from '$app/environment';
 import { handlePreview, previewDeps } from '$lib/server/previewProxy';
+import { handleAppRequest, isAppPath } from '$lib/server/appDoor';
 
 /**
  * Two doors, one `locals.auth()`.
@@ -141,4 +142,32 @@ const preview: Handle = async ({ event, resolve }) => {
 	);
 };
 
-export const handle = sequence(preview, authHandle, pass, ownerOnly);
+/**
+ * `/app` — the full app, passed through to the machine at home, for the owner
+ * and nobody else (`appDoor.ts`, David 2026-12-21). It sits after the owner
+ * gate and decides again by its own proved rule, so it holds with the gate
+ * off (`dev`) and whatever the gate is later taught about guests. Its socket
+ * is answered in `worker/index.ts`, ahead of SvelteKit.
+ */
+const app: Handle = async ({ event, resolve }) => {
+	if (!isAppPath(event.url.pathname)) return resolve(event);
+	let user: App.Session['user'] | undefined;
+	try {
+		user = (await event.locals.auth?.())?.user;
+	} catch {
+		user = undefined;
+	}
+	return handleAppRequest(
+		event.request,
+		sessionMemberId(user),
+		{
+			APOLLO_APP_ORIGIN: env.APOLLO_APP_ORIGIN,
+			APOLLO_APP_KEY: env.APOLLO_APP_KEY,
+			APOLLO_OWNER: env.APOLLO_OWNER,
+			AUTH_SECRET: env.AUTH_SECRET
+		},
+		env.APOLLO_LOGIN || LOGIN
+	);
+};
+
+export const handle = sequence(preview, authHandle, pass, ownerOnly, app);

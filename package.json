@@ -15,7 +15,8 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
 		"deploy": "npm run build && wrangler deploy",
-		"cf-typegen": "wrangler types ./src/worker-configuration.d.ts"
+		"cf-typegen": "wrangler types ./src/worker-configuration.d.ts",
+		"build:dafny": "node scripts/build-dafny.mjs"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-cloudflare": "^7.2.4",
@@ -49,6 +50,7 @@
 		"@auth/sveltekit": "^1.11.1",
 		"@discord/embedded-app-sdk": "^2.5.0",
 		"@octokit/rest": "^22.0.1",
+		"bignumber.js": "^11.1.5",
 		"dompurify": "^3.3.0",
 		"marked": "^16.4.1"
 	}
