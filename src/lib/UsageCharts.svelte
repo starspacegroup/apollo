@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Usage } from '$lib/board';
+	import { WINDOW_NAMES, readout, seriesOf, shownWindows, type WindowKey } from '$lib/windows';
 
 	let { usage }: { usage: Usage } = $props();
 
@@ -13,11 +14,12 @@
 		haiku: SLOT[2],
 		fable: SLOT[3]
 	};
-	const WINDOWS = [
-		{ key: 'five_hour', name: '5-hour window', color: SLOT[0] },
-		{ key: 'weekly', name: 'Weekly, all models', color: SLOT[1] },
-		{ key: 'scoped', name: 'Weekly, Fable', color: SLOT[2] }
-	] as const;
+	// Each window keeps its colour whether or not the others are drawn.
+	const WINDOW_COLOR: Record<WindowKey, string> = {
+		five_hour: SLOT[0],
+		weekly: SLOT[1],
+		scoped: SLOT[2]
+	};
 
 	// One drawing box for every chart: viewBox units, scaled to the width.
 	// Two drawing boxes, each close to the width it is shown at, so 11px text
@@ -46,8 +48,19 @@
 	const t1 = $derived(wins.length ? Date.parse(wins[wins.length - 1].at) : 1);
 	const wx = (iso: string) => PAD.l + ((Date.parse(iso) - t0) / Math.max(1, t1 - t0)) * iww;
 	const wy = (pct: number) => PAD.t + ihw - (Math.min(100, Math.max(0, pct)) / 100) * ihw;
-	const line = (key: 'five_hour' | 'weekly' | 'scoped') =>
-		wins.map((p) => `${wx(p.at).toFixed(1)},${wy(p[key]).toFixed(1)}`).join(' ');
+	// Only the windows this account has (`$lib/windows`): no 5-hour line, name
+	// or figure where no sample carries one.
+	const WINDOWS = $derived(
+		shownWindows(wins).map((key) => ({
+			key,
+			name: WINDOW_NAMES[key].name,
+			color: WINDOW_COLOR[key]
+		}))
+	);
+	const line = (key: WindowKey) =>
+		seriesOf(wins, key)
+			.map((p) => `${wx(p.at).toFixed(1)},${wy(p.pct).toFixed(1)}`)
+			.join(' ');
 	const dayTicks = $derived.by(() => {
 		const out: { x: number; label: string }[] = [];
 		if (!wins.length) return out;
@@ -145,9 +158,9 @@
 				<tbody>
 					{#each [...new Map(wins.map((p) => [p.at.slice(0, 10), p])).values()] as p}
 						<tr
-							><td>{day(p.at.slice(0, 10))}</td><td>{p.five_hour}%</td><td>{p.weekly}%</td><td
-								>{p.scoped}%</td
-							></tr
+							><td>{day(p.at.slice(0, 10))}</td>{#each WINDOWS as w}<td
+									>{p[w.key] === null ? '' : `${p[w.key]}%`}</td
+								>{/each}</tr
 						>
 					{/each}
 				</tbody>
@@ -224,10 +237,10 @@
 						{#if hoverWin !== null}
 							{@const p = wins[hoverWin]}
 							<line class="cross" x1={wx(p.at)} x2={wx(p.at)} y1={PAD.t} y2={PAD.t + ihw} />
-							{#each WINDOWS as w}
+							{#each WINDOWS.filter((w) => p[w.key] !== null) as w}
 								<circle
 									cx={wx(p.at)}
-									cy={wy(p[w.key])}
+									cy={wy(p[w.key] ?? 0)}
 									r="4"
 									fill={w.color}
 									stroke="#0b1220"
@@ -239,10 +252,10 @@
 					<p class="readout">
 						{#if hoverWin !== null}
 							{@const p = wins[hoverWin]}
-							{when(p.at)} · 5-hour {p.five_hour}% · weekly {p.weekly}% · Fable {p.scoped}%
+							{when(p.at)} · {readout(p)}
 						{:else}
 							{@const p = wins[wins.length - 1]}
-							Now · 5-hour {p.five_hour}% · weekly {p.weekly}% · Fable {p.scoped}%
+							Now · {readout(p)}
 						{/if}
 					</p>
 				{/if}

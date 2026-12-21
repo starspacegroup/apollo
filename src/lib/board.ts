@@ -11,6 +11,11 @@ export const SCHEMA = 6;
 
 export interface Meters {
 	five_hour: number;
+	/**
+	 * `false` on an account with no 5-hour window: the page then shows none
+	 * (`$lib/windows`). A daemon older than 2026-12-21 does not send it.
+	 */
+	has_five_hour?: boolean;
 	five_hour_resets_at: string | null;
 	weekly_all: number;
 	weekly_resets_at: string | null;
@@ -290,7 +295,8 @@ export interface VoiceView {
 }
 
 export interface Usage {
-	windows: { at: string; five_hour: number; weekly: number; scoped: number }[];
+	/** `five_hour` is `null` at a sample from an account with no such window. */
+	windows: { at: string; five_hour: number | null; weekly: number; scoped: number }[];
 	tokens_by_model: { day: string; model: string; tokens: number }[];
 	ollama: { hour: string; count: number; seconds: number }[];
 	whisper: { hour: string; count: number; seconds: number }[];

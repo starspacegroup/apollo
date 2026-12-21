@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
+	import { hasFiveHour } from '$lib/windows';
 	import {
 		ago,
 		autonomyMeans,
@@ -251,10 +252,14 @@
 		</div>
 		<div class="meters">
 			{#if meters}
-				<span class="chip" class:hot={meters.five_hour > 70}
-					>5h <b>{meters.five_hour.toFixed(0)}%</b></span
+				{#if hasFiveHour(meters)}
+					<span class="chip" class:hot={meters.five_hour > 70}
+						>5h <b>{meters.five_hour.toFixed(0)}%</b></span
+					>
+				{/if}
+				<span class="chip" class:hot={!hasFiveHour(meters) && meters.weekly_all > 70}
+					>weekly <b>{meters.weekly_all.toFixed(0)}%</b></span
 				>
-				<span class="chip">weekly <b>{meters.weekly_all.toFixed(0)}%</b></span>
 				<span
 					class="chip"
 					class:hot={meters.credits_used / Math.max(meters.credits_limit, 1) > 0.8}

@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { PHASES, type LiveRun } from '$lib/board';
 	import UsageCharts from '$lib/UsageCharts.svelte';
+	import { headlineWindow } from '$lib/windows';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -88,7 +89,8 @@
 	const SPAN = 3600 * 1000;
 	const pos = (at: string) =>
 		Math.min(100, Math.max(0, ((SPAN - (now - Date.parse(at))) / SPAN) * 100));
-	const five = $derived(board?.meters?.five_hour ?? 0);
+	// The 5-hour window where the account has one, else the week.
+	const win = $derived(headlineWindow(board?.meters));
 </script>
 
 <svelte:head><title>Apollo · Live</title></svelte:head>
@@ -134,8 +136,10 @@
 				</div>
 				<div class="stat">
 					<span class="k">Tokens this hour</span><b>{tokens(live.tokens_hour)}</b>
-					<span class="s">5-hour window at {five.toFixed(0)}%</span>
-					<span class="meter"><i style="width:{Math.min(100, five)}%"></i></span>
+					{#if win}
+						<span class="s">{win.name} at {win.pct.toFixed(0)}%</span>
+						<span class="meter"><i style="width:{Math.min(100, win.pct)}%"></i></span>
+					{/if}
 				</div>
 			</section>
 		{/if}
