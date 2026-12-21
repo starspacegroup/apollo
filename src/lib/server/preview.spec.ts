@@ -311,7 +311,10 @@ describe('handlePreview', () => {
 describe('the storage shim', () => {
 	it('goes first in the head, once', async () => {
 		const { injectShim } = await import('./previewProxy');
-		const out = injectShim('<html><head lang="x"><script type="module" src="/a"></script></head></html>', '/s.js');
+		const out = injectShim(
+			'<html><head lang="x"><script type="module" src="/a"></script></head></html>',
+			'/s.js'
+		);
 		expect(out.indexOf('/s.js')).toBeLessThan(out.indexOf('/a'));
 		expect(out.match(/\/s\.js/g)).toHaveLength(1);
 	});
